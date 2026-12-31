@@ -10,7 +10,7 @@ const runUrl=id=>repo+'/actions/runs/'+Number(id);
 const format=(v,d=2)=>Number.isFinite(v)?v.toLocaleString('en-US',{maximumFractionDigits:d,minimumFractionDigits:d}):'—';
 
 export function labUI({getConfig,open,esc,lab,nice,link,btn,badge,modal}){
-  let duration='900',state='연결 전',pending=false,error='',active=null,result=null,history=[],timer,access='',ambiguous=false;
+  let duration='900',state='연결 전',pending=false,error='',active=null,result=null,history=[],timer,access='',ambiguous=false,retries=0,missing=0;
   const enabled=()=>connected&&access==='online'&&!pending&&!ambiguous&&(!active||active.status==='completed')&&!history.some(a=>a.status!=='completed');
   const action=(name,text,disabled=false,cls='btn sm')=>btn('ax-'+name,text,'',cls,disabled?'disabled':'');
   const refresh=()=>{const el=document.getElementById('ax-panel');if(el)el.innerHTML=content(getConfig())};
@@ -20,7 +20,7 @@ export function labUI({getConfig,open,esc,lab,nice,link,btn,badge,modal}){
     '<h3>GH200 두 노드로 이식한 범위</h3><ul>'+P.changes.map(s=>'<li>'+esc(s)+'</li>').join('')+'</ul>'+
     '<h3>실행 권한</h3><p>실행 저장소 소유자가 PC에서 <b>Start-AgentX.cmd</b>를 열고 전용 탭의 로컬 네트워크 연결을 허용하면 버튼이 활성화됩니다. '+link(repo,'비공개 실행 저장소')+'에서 실행기를 받을 수 있습니다.</p>'+
     '<p>실행기는 GitHub CLI를 사용합니다. 페이지는 고정 프로필 ID, 점검 또는 실측, 시간만 실행기에 보냅니다. GitHub 토큰이나 서버 비밀번호를 입력하지 마세요.</p>'+
-    '<p>점검은 Node A의 환경과 Slurm 노드 목록을 확인합니다. 실측은 두 장치의 이미지를 검증한 뒤 GPU를 할당하고, 모델을 띄워 요청을 전송합니다. 측정 후 서버 프로세스를 종료하고 집계만 비공개 저장소에 14일간 보관합니다.</p>');
+    '<p>점검은 A의 환경과 Slurm 노드 목록을 확인합니다. 실측은 유휴 GPU 두 장을 할당해 이미지를 검증하고, 별도 Slurm 작업에서 모델을 띄워 요청을 전송합니다. 측정 후 서버 프로세스를 종료하고 집계만 비공개 저장소에 14일간 보관합니다.</p>');
   function summary(){
     let x='';
     if(error)x+='<p class="ax-error" role="alert">'+esc(error)+'</p>';
@@ -81,19 +81,22 @@ export function labUI({getConfig,open,esc,lab,nice,link,btn,badge,modal}){
       history=s.runs;
       access=s.runner;
       ambiguous=false;
-      if(!id)id=history.find(x=>x.status!=='completed')?.id||history[0]?.id;
+      if(!id)id=(active&&active.status!=='completed'?active.id:0)||history.find(x=>x.status!=='completed')?.id||history[0]?.id;
       if(id){
         const d=await api('run',{id});
         active=d.run;result=d.result;
         history=[active,...history.filter(x=>x.id!==id)].sort((a,b)=>b.run_number-a.run_number);
       }
+      retries=0;
+      missing=active?.conclusion==='success'&&!result?missing+1:0;
       state=access==='online'?'Runner 온라인':access==='busy'?'Runner 사용 중':'Runner 오프라인';
     }catch(e){
       error=e.message+(ambiguous?' 중복 실행을 피하려면 상태를 갱신하세요.':'');
       access='';state='확인 필요';
     }finally{
       pending=false;refresh();
-      if(!error&&(active&&active.status!=='completed'||access==='busy'||history.some(x=>x.status!=='completed')))timer=setTimeout(()=>update(),15000);
+      if(error&&retries++<3)timer=setTimeout(()=>update('',id),15000);
+      else if(!error&&(active&&active.status!=='completed'||access==='busy'||history.some(x=>x.status!=='completed')||(missing>0&&missing<=3)))timer=setTimeout(()=>update(),15000);
     }
   }
   const handle=a=>{
