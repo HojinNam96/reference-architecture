@@ -62,7 +62,7 @@ function matched(r,k,x){
  return same(x,r,k==='runs'?runKeys(x):baseKeys)
 }
 function nav(){
- $('navbar').innerHTML='<div class="brand">'+icon('layers')+'Reference Architecture 조합기</div><nav class="nav">'+[['recipes','레시피로 시작'],['edit','조합 설계'],['runs','공개 실측'],['saved','내 조합 <span class="count">'+saved.length+'</span>']].map(([k,name])=>btn('tab',name,k,'tab'+(tab===k?' on':''),tab===k?'aria-current="page"':'')).join('')+'</nav><div class="actions"><span class="statusline" id="status" role="status">'+esc(status)+'</span>'+tb('source','데이터 출처')+'</div>'
+ $('navbar').innerHTML='<div class="brand">'+icon('layers')+'Reference Architecture 조합기</div><nav class="nav">'+[['recipes','Predefined Recipes'],['edit','조합 설계'],['runs','공개 실측'],['saved','내 조합 <span class="count">'+saved.length+'</span>']].map(([k,name])=>btn('tab',name,k,'tab'+(tab===k?' on':''),tab===k?'aria-current="page"':'')).join('')+'</nav><div class="actions"><span class="statusline" id="status" role="status">'+esc(status)+'</span>'+tb('source','데이터 출처')+'</div>'
 }
 function header(t,s,actions=''){return '<div class="header"><div class="grow"><h1>'+esc(t)+'</h1><p class="muted">'+esc(s)+'</p></div>'+actions+'</div>'}
 function facts(o){return '<div class="facts">'+o.filter(known).map(fact).join('')+'</div>'}
@@ -120,6 +120,34 @@ function preview(r){
  (parallel?'<p class="fine">'+esc(parallel)+'</p>':'')+
  '<p class="fine">'+(isRun?'공개 측정값과 구성값을 함께 확인할 수 있습니다.':'원본에서 확인된 항목만 채웁니다. 누락된 항목과 노드 수는 직접 설정할 수 있습니다.')+'</p>'+refsFor(r,x)+(isRun?'<div class="smallarea">'+tb('compare','지표 전체 보기',r.id)+'</div>':'')+'</section>'
 }
+// Reference runs stay pinned while the searchable recipe catalog follows upstream.
+const reference=(key)=>db.featured?.find(s=>String(s.runId)===String(key));
+function recommended(){
+ const cards=(db.featured||[]).map(s=>{
+   const key=String(s.runId),r=lookup('runs',key);
+   if(!r)return '';
+   const host=r.store==='Mooncake Store'?'Linker + Mooncake Store':r.host==='vLLM CPU'?'vLLM CPU offload':r.host;
+   const part=(title,count,width,role)=>'<div class="stage '+role+'"><span>'+title+'</span><b>'+count+' × '+width+'</b><div class="segments" aria-hidden="true">'+Array.from({length:count},()=>'<i></i>').join('')+'</div></div>';
+   return '<article class="panel sample"><div class="between"><span class="engine">'+esc(r.engine)+'</span><span class="sample-id">'+link(r.url,'#'+key)+'</span></div>'+
+     '<h3>'+esc(r.model)+'</h3><p class="sample-meta">'+r.activeGpus+' GPU · '+esc(r.precision)+' · 동시성 '+fmt(r.clients)+'</p>'+
+     '<div class="stages" aria-label="워커 수와 워커당 장치 수">'+part('Prefill',r.p,r.pw,'pre')+part('Decode',r.d,r.dw,'dec')+'</div>'+
+     '<div class="stack-pair"><div><span>캐시</span><b>'+esc(host)+'</b></div><div><span>전송</span><b>'+esc(r.transfer)+'</b></div></div>'+
+     '<div class="between card-actions">'+tb('showReference','실측 보기',key)+btn('preset','조합 열기 '+icon('arrow'),key,'btn sm subtle','aria-label="'+esc(r.model+' '+r.engine+' 조합 열기')+'"')+'</div></article>';
+ }).join('');
+ if(!cards)return '';
+ return '<section aria-labelledby="ref-title" class="recommended"><div class="between toolbar"><h2 id="ref-title">추천 조합</h2><span class="mini">AgentX 공개 실행 · Slurm + Dynamo · 워커 수 × 워커당 장치 수</span></div><div class="sample-grid">'+cards+'</div></section>'
+}
+function openReference(key){
+ const s=reference(key),r=lookup('runs',String(key));
+ if(!s||!r)return;
+ const x=sanitize({...r,...s.parallel});
+ choose(x,{group:'runs',id:String(key),config:x,desc:'',preset:true})
+}
+function referenceNote(s,r){
+ const tip=r.engine==='vLLM'?'TP·EP는 레시피 표기입니다. 이 실행의 vLLM 프로세스는 TP 1과 Prefill DP 2, Decode DP 8을 사용했습니다.':'TP·EP는 연결된 원본 레시피의 설정입니다.';
+ return '<div class="pinned"><div class="inline"><span id="origin">'+(dirty?'변경됨':'불러옴')+'</span> · AgentX '+sourceLink(r)+' · '+link(s.url,'고정 YAML')+'<code>'+esc(s.variant)+'</code>'+tb('restore','초기 설정 복원')+'</div><div class="fine">'+tip+'</div></div>'
+}
+
 function explorer(){
  const isRun=tab==='runs',arr=filtered();
  const pickOpt=k=>uniq(filtered(k).map(r=>r[k])).sort((a,b)=>a.localeCompare(b,'en',{numeric:true}));
@@ -128,9 +156,9 @@ function explorer(){
  if(r&&variant>=variants(r).length){variant=0;concurrency=''}
  const selects=(isRun?'':select('벤치마크','group',[['yaml','AgentX'],['text','InferenceX Text'],['local','AA-AgentPerf-Local']],f.group,null))+select('모델','model',pickOpt('model'),f.model,'전체 모델')+select('장치','gpu',pickOpt('gpu'),f.gpu,'모든 장치')+select('서빙 엔진','engine',pickOpt('engine'),f.engine,'모든 엔진')+(isRun?select('서빙 방식','mode',pickOpt('mode'),f.mode):'');
  const count=isRun?arr.length+'건':arr.length+'개 파일'+(f.group==='yaml'?' · '+arr.reduce((n,r)=>n+variants(r).length,0)+'개 세부 설정':'');
- const sub=isRun?'공개 측정 표본 '+db.runs.length+'건에서 실행을 선택해 구성을 불러옵니다. 실측 자료 기준일은 '+db.asOf.slice(0,10)+'입니다.':'벤치마크와 모델을 고른 뒤 장치, 엔진, 워커 배치와 동시성을 선택하세요.';
- $('main').innerHTML=header(isRun?'AgentX 공개 실측':'레시피로 시작',sub,actions(btn('tab','직접 조합하기 '+icon('arrow'),'edit')))+
- '<section class="panel opening"><div class="between toolbar"><div class="flow"><b>'+(isRun?'실측 검색':'레시피 검색')+'</b><i>›</i>세부 설정 선택<i>›</i>계층별 구성 적용</div>'+tb('clear','필터 초기화')+'</div><div class="filters">'+selects+'</div><div class="between"><b class="gray">'+esc(count)+'</b><div class="mini">'+(isRun?'실행 ID 기준':f.group==='yaml'?link(method,'AgentX 측정 방법'):f.group==='text'?link(ix,'InferenceX'):link(al,'공개 레시피'))+'</div></div></section>'+
+ const sub=isRun?'공개 측정 표본 '+db.runs.length+'건에서 실행을 선택해 구성을 불러옵니다. 실측 자료 기준일은 '+db.asOf.slice(0,10)+'입니다.':'추천 조합을 바로 열거나 아래에서 모델과 장치에 맞는 레시피를 검색하세요.';
+ $('main').innerHTML=header(isRun?'AgentX 공개 실측':'Predefined Recipes',sub,actions(btn('tab','직접 조합하기 '+icon('arrow'),'edit')))+
+ (isRun?'':recommended())+'<section class="panel opening"><div class="between toolbar"><h2>'+(isRun?'실측 검색':'레시피 검색')+'</h2>'+tb('clear','필터 초기화')+'</div><div class="filters">'+selects+'</div><div class="between"><b class="gray">'+esc(count)+'</b><div class="mini">'+(isRun?'실행 ID 기준':f.group==='yaml'?link(method,'AgentX 측정 방법'):f.group==='text'?link(ix,'InferenceX'):link(al,'공개 레시피'))+'</div></div></section>'+
  '<div class="layout"><div class="col"><section class="panel"><div class="between plain"><h2>'+(isRun?'공개 실행':'레시피 목록')+'</h2><span class="mini">행 또는 선택 버튼 클릭</span></div>'+files(f.group,arr,pick)+'</section>'+
  (r?'<div id="refs">'+images(current(),r)+bench(current(),true)+'</div>':'')+'</div><aside class="col side" id="side">'+preview(r)+'</aside></div>';
  const active=document.querySelector('.results tr.active');if(active){const wrap=active.closest('.results');wrap.scrollTop=Math.max(0,active.getBoundingClientRect().top-wrap.getBoundingClientRect().top-65)}
@@ -185,7 +213,7 @@ function update(){
 }
 function editor(){
  const original=origin&&lookup(origin.group,origin.id);
- const notice=original?'<div class="matchline"><span id="origin">'+(dirty?'변경됨':'불러옴')+'</span> · '+esc(label[origin.group])+' · '+sourceLink(original)+' '+esc(origin.desc||'')+' &nbsp;'+tb('restore','초기 설정 복원')+'</div>':'';
+ const notice=original&&origin.preset?referenceNote(reference(origin.id),original):original?'<div class="matchline"><span id="origin">'+(dirty?'변경됨':'불러옴')+'</span> · '+esc(label[origin.group])+' · '+sourceLink(original)+' '+esc(origin.desc||'')+' &nbsp;'+tb('restore','초기 설정 복원')+'</div>':'';
  let a=section(1,'모델과 장치','기종 또는 직접 입력',grid(sel('model',editOptions('model'),true)+sel('precision',uniq([...editOptions('precision'),'BF16','FP16','FP32','INT8','INT4','NVFP4','MXFP4']),true))+grid(sel('gpu',editOptions('gpu'),true)+sel('fabric',['InfiniBand','RoCE','Ethernet / TCP','단일 노드'],true))+grid(number('nodes')+number('gpusPerNode')));
  a+=section(2,'배포와 서빙','역할별 선택',grid(sel('deploy',['Slurm','Kubernetes','Kubernetes + Slinky','직접 실행'],true)+sel('runtime',['Pyxis + Enroot','containerd','CRI-O','Docker','호스트 직접 실행'],true))+grid(sel('router',uniq([...editOptions('router'),'llm-d','Dynamo','none']),true)+sel('engine',editOptions('engine'),true))+checks(['runai']));
  a+=section(3,'워커와 병렬화','TP · EP · PP',group('mode',['pd','agg'])+
@@ -206,7 +234,7 @@ function dataInfo(){
  '<p>성능값은 공개 실측 표본을 수록한 시점의 값입니다. 레시피 자동 갱신에 새 실측값은 포함되지 않습니다. 원본 데이터와 계측 방식은 '+link('https://inferencex.semianalysis.com/api','공개 API')+'를 확인하세요.</p><p>선택한 모델, 장치, 설정은 외부에 전송하지 않습니다. 갱신할 때 두 공개 저장소의 메타데이터와 필요한 YAML만 요청합니다. GitHub와 원본 제공자는 일반 웹 요청에 따라 IP 등 접속 정보를 받을 수 있습니다.</p>'+actions(btn('refresh',icon('refresh')+' 지금 갱신','','btn primary',busy?'disabled':'')))
 }
 function savedTab(){
- $('main').innerHTML=header('내 조합','현재 브라우저에만 저장됩니다. JSON을 이용해 다른 기기로 옮길 수 있습니다.',actions(btn('import','JSON 열기')+btn('tab','조합 설계','edit','btn primary')))+(saved.length?'<div class="savecards">'+saved.map(({name,config:x},i)=>'<div class="panel"><h3>'+esc(name)+'</h3>'+facts([x.model,x.engine,x.gpu,used(x)?used(x)+'장':''])+actions(btn('load','불러오기',i,'btn sm primary')+btn('download','JSON',i,'btn sm')+btn('remove','삭제',i,'btn sm flat danger'))+'</div>').join('')+'</div>':'<div class="panel empty"><h2>저장한 조합이 없습니다.</h2><p>레시피에서 시작하거나 계층별 설정을 직접 선택해 보세요.</p>'+btn('tab','레시피로 시작','recipes','btn primary')+'</div>')
+ $('main').innerHTML=header('내 조합','현재 브라우저에만 저장됩니다. JSON을 이용해 다른 기기로 옮길 수 있습니다.',actions(btn('import','JSON 열기')+btn('tab','조합 설계','edit','btn primary')))+(saved.length?'<div class="savecards">'+saved.map(({name,config:x},i)=>'<div class="panel"><h3>'+esc(name)+'</h3>'+facts([x.model,x.engine,x.gpu,used(x)?used(x)+'장':''])+actions(btn('load','불러오기',i,'btn sm primary')+btn('download','JSON',i,'btn sm')+btn('remove','삭제',i,'btn sm flat danger'))+'</div>').join('')+'</div>':'<div class="panel empty"><h2>저장한 조합이 없습니다.</h2><p>레시피에서 시작하거나 계층별 설정을 직접 선택해 보세요.</p>'+btn('tab','Predefined Recipes','recipes','btn primary')+'</div>')
 }
 function report(){
  let m=getMatch(c);return '<h1>Reference Architecture</h1>'+facts([c.model,c.gpu,c.engine,used(c)?used(c)+'장':''])+'<p>AgentX '+m.yaml.length+'건 · InferenceX Text '+m.text.length+'건 · AA-AgentPerf-Local '+m.local.length+'건</p><p>실측 표본 중 조건 일치 '+m.runs.length+'건</p>'+table(['항목','선택','항목','선택'],allKeys(c).reduce((a,k,i)=>{if(!(i%2))a.push([]);a.at(-1).push(lab[k],esc(nice(c[k])));return a},[]).map(a=>row(a)))+'<p>미지정 항목의 실제 사용 여부는 원본에서 확인하세요. 구성표는 배포 파일이 아닙니다.</p>'
@@ -222,9 +250,10 @@ function selectFile(group,key){
  pick=key;variant=0;concurrency='';$('dialog').close();tab=group==='runs'?'runs':'recipes';
  const before=document.querySelector('.results')?.scrollTop||0;draw();
  const target=document.querySelector('.results');if(target&&before&&target.scrollHeight>before)target.scrollTop=before;
- if(innerWidth<=930)$('active')?.scrollIntoView({behavior:'instant',block:'start'});else if($('side').getBoundingClientRect().top<0||$('side').getBoundingClientRect().top>innerHeight/2)window.scrollTo(0,0)
+ if(innerWidth<=930)$('active')?.scrollIntoView({behavior:'instant',block:'start'});else if($('side').getBoundingClientRect().top<0||$('side').getBoundingClientRect().top>innerHeight/2)$('side').closest('.layout').scrollIntoView({block:'start'})
 }
 function use(r,group,vi=0,conc=''){
+ if(group==='runs'&&reference(r.id))return openReference(r.id);
  const x=built(r,group,vi,conc);
  choose(x,{group,id:id(r),config:x,desc:variants(r)[vi]?.name||recipeShort(r)})
 }
@@ -233,9 +262,21 @@ function selectedRows(k){
  modal(label[k]+' · '+arr.length+'개 항목','<p>'+esc(x.model)+' · '+esc(x.engine)+'</p>'+files(k,arr,'')+'<p>선택하면 해당 항목의 설정을 미리 확인할 수 있습니다.</p>')
 }
 function writeSaved(){try{localStorage.setItem(saveKey,JSON.stringify(saved));return true}catch{return false}}
-function download(x){
+function restoreConfig(config,ref){
+ const s=reference(ref?.id);
+ if(s&&s.url===ref.recipe&&s.variant===ref.variant){
+   const x=sanitize(config),base=sanitize({...lookup('runs',String(s.runId)),...s.parallel});
+   choose(x,{group:'runs',id:String(s.runId),config:base,desc:'',preset:true});
+   dirty=Object.keys(base).some(k=>base[k]!==x[k]);update()
+ }else choose(config,null)
+}
+function exportBase(){
+ const preset=origin?.preset?reference(origin.id):null;
+ return preset?{id:preset.runId,recipe:preset.url,variant:preset.variant,modified:dirty}:undefined
+}
+function download(x,referenceRun){
  const a=document.createElement('a');a.download='reference-architecture.json';
- a.href=URL.createObjectURL(new Blob([JSON.stringify({format:'reference-architecture-v1',config:x},null,2)],{type:'application/json'}));document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+ a.href=URL.createObjectURL(new Blob([JSON.stringify({format:'reference-architecture-v1',config:x,referenceRun},null,2)],{type:'application/json'}));document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
 }
 function changed(k,v,drawAll=true){
  c[k]=v;dirty=true;
@@ -247,6 +288,8 @@ document.addEventListener('click',async ev=>{
  const a=b.dataset.act,v=b.dataset.v,k=b.dataset.key;
  switch(a){
  case 'tab':go(v);break;
+ case 'preset':openReference(v);break;
+ case 'showReference':compare(lookup('runs',v),true);break;
  case 'pick':selectFile(b.dataset.group,v);break;
  case 'apply':{const r=lookup(f.group,pick);if(r)use(r,f.group,variant,concurrency);break}
  case 'set':if(c[k]!==v)changed(k,v);break;
@@ -260,16 +303,16 @@ document.addEventListener('click',async ev=>{
  case 'refresh':$('dialog').close();await refresh(true);break;
  case 'image':imageDialog();break;
  case 'copy':try{await navigator.clipboard.writeText($('cmd'+v).textContent);b.textContent='복사 완료'}catch{let s=window.getSelection();s.removeAllRanges();s.selectAllChildren($('cmd'+v));b.textContent='선택됨 · Ctrl+C'}break;
- case 'useRun':use(lookup('runs',v),'runs');break;
+ case 'useRun':if(reference(v))openReference(v);else use(lookup('runs',v),'runs');break;
  case 'compare':compare(lookup('runs',v),tab==='runs');break;
- case 'json':download(c);break;
- case 'download':download(saved[+v].config);break;
- case 'load':choose(saved[+v].config,null);break;
+ case 'json':download(c,exportBase());break;
+ case 'download':download(saved[+v].config,saved[+v].referenceRun);break;
+ case 'load':restoreConfig(saved[+v].config,saved[+v].referenceRun);break;
  case 'import':$('importer').click();break;
  case 'report':modal('현재 조합',report()+actions(btn('print','인쇄 / PDF','','btn primary')));break;
  case 'print':$('dialog').close();$('paper').innerHTML=report();window.print();break;
  case 'save':modal('내 조합에 저장',field('이름','<input id="title" maxlength="100" value="'+esc([c.model,c.gpu,c.engine].filter(known).join(' · ')||'새 조합')+'">')+'<p>이 브라우저에만 저장합니다. 비밀번호, 내부 주소 등 민감한 값은 입력하지 마세요.</p>'+actions(btn('commit','저장','','btn primary')));$('title').select();break;
- case 'commit':{let name=$('title').value.trim();if(!name)return;saved.unshift({name,config:{...c}});const ok=writeSaved();$('dialog').close();nav();toast(ok?'내 조합에 저장했습니다.':'브라우저 저장이 차단되었습니다. JSON 파일로 내보내세요.');break}
+ case 'commit':{let name=$('title').value.trim();if(!name)return;saved.unshift({name,config:{...c},referenceRun:exportBase()});const ok=writeSaved();$('dialog').close();nav();toast(ok?'내 조합에 저장했습니다.':'브라우저 저장이 차단되었습니다. JSON 파일로 내보내세요.');break}
  case 'remove':modal('저장한 조합 삭제','<p>'+esc(saved[v].name)+'</p>'+actions(btn('close','취소')+btn('delete','삭제',v,'btn danger')));break;
  case 'delete':saved.splice(+v,1);writeSaved();go('saved');break
  }
@@ -277,7 +320,7 @@ document.addEventListener('click',async ev=>{
 document.addEventListener('change',async ev=>{
  const el=ev.target,v=el.value,k=el.dataset.k,n=el.id;
  if(n==='importer'){
- try{const file=el.files[0];if(!file||file.size>45000)throw Error();const ob=JSON.parse(await file.text());if(ob.format!=='reference-architecture-v1'||!ob.config||typeof ob.config.model!=='string')throw Error();choose(ob.config,null);toast('조합을 불러왔습니다.')}catch{toast('조합기에서 내보낸 JSON 파일인지 확인하세요.')}el.value='';return}
+ try{const file=el.files[0];if(!file||file.size>45000)throw Error();const ob=JSON.parse(await file.text());if(ob.format!=='reference-architecture-v1'||!ob.config||typeof ob.config.model!=='string')throw Error();restoreConfig(ob.config,ob.referenceRun);toast('조합을 불러왔습니다.')}catch{toast('조합기에서 내보낸 JSON 파일인지 확인하세요.')}el.value='';return}
  if(k){
  if(el.type==='checkbox'){changed(k,el.checked,false);return}
  if(el.type==='number'){if(!el.validity.valid){el.value='';changed(k,'',false);toast('1 이상의 정수를 입력하세요.')}return}
@@ -315,8 +358,8 @@ async function refresh(manual=false){
  finally{busy=false;if($('status'))$('status').textContent=status}
 }
 async function main(){
- const r=await fetch('./catalog.json',{credentials:'omit',cache:'no-cache'});if(!r.ok)throw Error('no data');db=await r.json();
- try{saved=JSON.parse(localStorage.getItem(saveKey)||'[]').map(s=>({name:String(s.name),config:sanitize(s.config)}))}catch{}
+ const r=await fetch('./catalog.json?rev=2',{credentials:'omit',cache:'no-cache'});if(!r.ok)throw Error('no data');db=await r.json();
+ try{saved=JSON.parse(localStorage.getItem(saveKey)||'[]').map(s=>({name:String(s.name),config:sanitize(s.config),referenceRun:s.referenceRun}))}catch{}
  resetFilter('yaml',db.yaml.find(x=>x.model.startsWith('MiniMax-'))?.model||'');
  draw();refresh();setInterval(()=>{if(!document.hidden&&Date.now()-lastCheck>1799000)refresh()},60000);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-lastCheck>1800000)refresh()})
