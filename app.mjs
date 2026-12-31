@@ -1,4 +1,6 @@
-// Public data only. User selections never enter network requests.
+// Public catalogs are read-only. Only explicit, authorized AgentX requests use the loopback broker.
+import { PROFILE as AX, targetConfig, matchProfile } from './agentx-profile.mjs';
+import { labUI, openTarget } from './agentx-ui.mjs';
 const $=id=>document.getElementById(id), esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ix='https://github.com/SemiAnalysisAI/InferenceX',al='https://github.com/ArtificialAnalysis/aa-agentperf-local',aa='https://artificialanalysis.ai/hardware-inference-stack/configs',method='https://inferencex.semianalysis.com/infx/agentx/methodology';
 const label={yaml:'AgentX',text:'InferenceX Text',local:'AA-AgentPerf-Local',aa:'AA-AgentPerf',runs:'AgentX 공개 실측'};
@@ -25,6 +27,7 @@ const field=(s,h,cl='')=>'<label class="field '+cl+'"><span>'+esc(s)+'</span>'+h
 const select=(s,id,vals,sel,def='전체')=>field(s,'<select id="'+id+'">'+options(def===null?vals:[['',def],...vals],sel)+'</select>');
 const section=(n,title,sub,body)=>'<section class="panel section"><div class="title"><span class="num">0'+n+'</span><h2>'+title+'</h2><span class="mini">'+sub+'</span></div>'+body+'</section>';
 let db, tab='recipes', c=empty(), origin=null, dirty=false, direct=new Set(),saved=[],f={group:'yaml',model:'',gpu:'',engine:'',mode:'',precision:'',query:''},pick='',variant=0,concurrency='', status='내장 자료', busy=false;
+const ax=labUI({getConfig:()=>c,open:()=>choose(targetConfig(),null),esc,lab,nice,link,btn,badge,modal});
 const saveKey='arch-v1:'+location.pathname;
 function sanitize(o){
  const x=empty();for(const k in x){
@@ -69,12 +72,13 @@ function facts(o){return '<div class="facts">'+o.filter(known).map(fact).join(''
 function bench(x,scope){
  const m=getMatch(x);
  return '<div class="banner"><h2>벤치마크별 레시피</h2>'+tb('rules','판정 기준')+'<div class="grow"></div><span class="mini">'+(scope?'선택한 레시피 기준':'현재 조합 기준')+'</span></div><div class="benchgrid">'+['yaml','text','local','aa'].map(k=>{
+ if(k==='yaml'&&matchProfile(x).ok)return '<div class="panel bench"><h3>AgentX</h3><p class="mini">공개 H200 레시피의 GH200 이식판</p><div class="between">'+badge('실행 조합 1건','ok')+link(AX.yaml,'원본 YAML')+'</div></div>';
  const manual=k==='aa',count=m[k]?.length||0,partial=(k==='yaml'||k==='text')&&x.deploy!=='Slurm',knownAll=(k==='local'?['model','engine']:baseKeys).every(s=>known(x[s]));
  const name=manual?'직접 확인':!knownAll?'조건 미완성':count?(partial?'참고용 · ':k==='local'?'후보 ':'있음 · ')+count+'건':'목록 내 없음';
  return '<div class="panel bench"><h3>'+label[k]+'</h3><p class="mini">'+({yaml:'Slurm YAML · 기본 조건 5개',text:'고정 길이 입력·출력 · 조건 5개',local:'로컬 환경 · 모델과 엔진',aa:'데이터센터용 · 자동 비교 미연동'})[k]+'</p><div class="between">'+badge(name,manual?'blue':count?partial||k==='local'?'warn':'ok':'')+(manual?link(aa,'공식 구성'):tb('other',count?'일치 항목 ›':'목록 보기 ›',k))+'</div></div>'}).join('')+'</div>'
 }
 function imgRefs(r){if(!r)return [];return r.id?db.images[r.id]||[]:db.recipeImages[r.url]||[]}
-function related(x){let m=getMatch(x);return [...m.runs,...m.yaml,...m.text].flatMap(imgRefs).filter((a,i,arr)=>arr.findIndex(o=>o.ref===a.ref)===i)}
+function related(x){if(matchProfile(x).ok)return [{ref:AX.image, source:AX.source, url:'https://hub.docker.com/r/lmsysorg/sglang'}];let m=getMatch(x);return [...m.runs,...m.yaml,...m.text].flatMap(imgRefs).filter((a,i,arr)=>arr.findIndex(o=>o.ref===a.ref)===i)}
 function images(x,ref){
  const items=ref?imgRefs(ref):related(x),a=items[0];
  return '<div class="panel artifacts"><div><div class="between"><h3>기본 서빙 이미지</h3>'+(a?tb('image','이미지 및 명령 보기 ›'):badge('미등록'))+'</div><p class="mini imageRef">'+(a?esc(a.ref.split('@')[0]):'이미지 선언이 확인되지 않았습니다.')+'</p></div><div><div class="between"><h3>계측·설정 포함 이미지</h3>'+badge('미등록')+'</div><p class="mini">공개 출처로 확인한 배포본이 없습니다.</p></div></div>'
@@ -158,7 +162,7 @@ function explorer(){
  const count=isRun?arr.length+'건':arr.length+'개 파일'+(f.group==='yaml'?' · '+arr.reduce((n,r)=>n+variants(r).length,0)+'개 세부 설정':'');
  const sub=isRun?'공개 측정 표본 '+db.runs.length+'건에서 실행을 선택해 구성을 불러옵니다. 실측 자료 기준일은 '+db.asOf.slice(0,10)+'입니다.':'추천 조합을 바로 열거나 아래에서 모델과 장치에 맞는 레시피를 검색하세요.';
  $('main').innerHTML=header(isRun?'AgentX 공개 실측':'Predefined Recipes',sub,actions(btn('tab','직접 조합하기 '+icon('arrow'),'edit')))+
- (isRun?'':recommended())+'<section class="panel opening"><div class="between toolbar"><h2>'+(isRun?'실측 검색':'레시피 검색')+'</h2>'+tb('clear','필터 초기화')+'</div><div class="filters">'+selects+'</div><div class="between"><b class="gray">'+esc(count)+'</b><div class="mini">'+(isRun?'실행 ID 기준':f.group==='yaml'?link(method,'AgentX 측정 방법'):f.group==='text'?link(ix,'InferenceX'):link(al,'공개 레시피'))+'</div></div></section>'+
+ (isRun?'':recommended()+'<section class="panel ax-ref"><div class="grow"><b>AgentX 실행 · Qwen3.8-Flash-Next FP8</b><div class="mini">H200 #449931 → GH200 두 노드 · SGLang · 통합 워커 1개 · 동시 1세션</div></div>'+btn('ax-target','GH200 조합 열기 '+icon('arrow'),'','btn sm subtle')+'</section>')+'<section class="panel opening"><div class="between toolbar"><h2>'+(isRun?'실측 검색':'레시피 검색')+'</h2>'+tb('clear','필터 초기화')+'</div><div class="filters">'+selects+'</div><div class="between"><b class="gray">'+esc(count)+'</b><div class="mini">'+(isRun?'실행 ID 기준':f.group==='yaml'?link(method,'AgentX 측정 방법'):f.group==='text'?link(ix,'InferenceX'):link(al,'공개 레시피'))+'</div></div></section>'+
  '<div class="layout"><div class="col"><section class="panel"><div class="between plain"><h2>'+(isRun?'공개 실행':'레시피 목록')+'</h2><span class="mini">행 또는 선택 버튼 클릭</span></div>'+files(f.group,arr,pick)+'</section>'+
  (r?'<div id="refs">'+images(current(),r)+bench(current(),true)+'</div>':'')+'</div><aside class="col side" id="side">'+preview(r)+'</aside></div>';
  const active=document.querySelector('.results tr.active');if(active){const wrap=active.closest('.results');wrap.scrollTop=Math.max(0,active.getBoundingClientRect().top-wrap.getBoundingClientRect().top-65)}
@@ -208,7 +212,7 @@ function verdict(m){
 }
 function update(){
  let m=getMatch(c);$('match').innerHTML=bench(c,false)+images(c);
- $('side').innerHTML=verdict(m)+capacityPanel()+'<section class="panel result"><div class="between"><h2>구성 요약</h2>'+tb('report','전체 보기')+'</div><ul class="hints">'+['deploy','router','engine','host','transfer','store'].map(k=>'<li><span>'+lab[k]+'</span><b>'+esc(nice(c[k]))+'</b></li>').join('')+'</ul></section>';
+ $('side').innerHTML=ax.panel(c)+(matchProfile(c).ok?'<section class="panel result"><h2>공개 H200 기준</h2><p class="muted">'+link(AX.source,'#449931')+' · 한 노드에서 2장 · 60분<br>시스템 출력 145.97 tok/s · TTFT p95 1.317초</p><p class="fine">GH200의 측정값은 별도 실험입니다. 장치와 통신 구성이 달라 성능 비율을 산출하지 않습니다.</p></section>':verdict(m))+capacityPanel()+'<section class="panel result"><div class="between"><h2>구성 요약</h2>'+tb('report','전체 보기')+'</div><ul class="hints">'+['deploy','router','engine','host','transfer','store'].map(k=>'<li><span>'+lab[k]+'</span><b>'+esc(nice(c[k]))+'</b></li>').join('')+'</ul></section>';
  if($('origin'))$('origin').textContent=dirty?'변경됨':'불러옴';
 }
 function editor(){
@@ -231,7 +235,7 @@ function dataInfo(){
  const d=o=>o?new Date(o).toLocaleString('ko-KR'):'기본 자료';
  modal('데이터 출처와 갱신','<p>공개 저장소를 열 때와 활성 탭에서 30분마다 확인합니다. 원본 응답이 불완전하면 해당 출처의 마지막 유효 자료를 유지합니다.</p><p><strong>'+esc(status)+'</strong></p>'+
  table(['출처','범위','확인 시각'],[row([link(ix+'/tree/'+db.sha+'/inferencex-e2e/benchmarks','InferenceX'), 'AgentX '+db.yaml.length+'개 파일 · '+totalVariants()+'개 설정<br>DeepSeek-R1 Text '+db.text.length+'개 파일',esc(d(db.recipeUpdatedAt))]),row([link(al+'/tree/'+db.localSha+'/recipes','AA-AgentPerf-Local'),db.local.length+'개 항목',esc(d(db.localUpdatedAt))]),row([link(method,'AgentX 실측'),db.runs.length+'건 고정 표본',esc(db.asOf.slice(0,10))]),row([link(aa,'AA-AgentPerf'),'공식 사이트에서 직접 확인','—'])])+
- '<p>성능값은 공개 실측 표본을 수록한 시점의 값입니다. 레시피 자동 갱신에 새 실측값은 포함되지 않습니다. 원본 데이터와 계측 방식은 '+link('https://inferencex.semianalysis.com/api','공개 API')+'를 확인하세요.</p><p>선택한 모델, 장치, 설정은 외부에 전송하지 않습니다. 갱신할 때 두 공개 저장소의 메타데이터와 필요한 YAML만 요청합니다. GitHub와 원본 제공자는 일반 웹 요청에 따라 IP 등 접속 정보를 받을 수 있습니다.</p>'+actions(btn('refresh',icon('refresh')+' 지금 갱신','','btn primary',busy?'disabled':'')))
+ '<p>성능값은 공개 실측 표본을 수록한 시점의 값입니다. 레시피 자동 갱신에 새 실측값은 포함되지 않습니다. 원본 데이터와 계측 방식은 '+link('https://inferencex.semianalysis.com/api','공개 API')+'를 확인하세요.</p><p>일반 탐색 시 조합은 브라우저에만 남습니다. PC 실행기로 연결한 탭은 비공개 실행 이력을 조회하며, 점검 또는 측정을 누르면 등록한 프로필 ID·실행 유형·시간을 보냅니다. 갱신할 때 두 공개 저장소의 메타데이터와 필요한 YAML만 요청합니다. GitHub와 원본 제공자는 일반 웹 요청에 따라 IP 등 접속 정보를 받을 수 있습니다.</p>'+actions(btn('refresh',icon('refresh')+' 지금 갱신','','btn primary',busy?'disabled':'')))
 }
 function savedTab(){
  $('main').innerHTML=header('내 조합','현재 브라우저에만 저장됩니다. JSON을 이용해 다른 기기로 옮길 수 있습니다.',actions(btn('import','JSON 열기')+btn('tab','조합 설계','edit','btn primary')))+(saved.length?'<div class="savecards">'+saved.map(({name,config:x},i)=>'<div class="panel"><h3>'+esc(name)+'</h3>'+facts([x.model,x.engine,x.gpu,used(x)?used(x)+'장':''])+actions(btn('load','불러오기',i,'btn sm primary')+btn('download','JSON',i,'btn sm')+btn('remove','삭제',i,'btn sm flat danger'))+'</div>').join('')+'</div>':'<div class="panel empty"><h2>저장한 조합이 없습니다.</h2><p>레시피에서 시작하거나 계층별 설정을 직접 선택해 보세요.</p>'+btn('tab','Predefined Recipes','recipes','btn primary')+'</div>')
@@ -286,6 +290,7 @@ function changed(k,v,drawAll=true){
 document.addEventListener('click',async ev=>{
  const b=ev.target.closest('button[data-act]')||ev.target.closest('tr')?.querySelector('button[data-act=pick]');if(!b||ev.target.closest('a'))return;
  const a=b.dataset.act,v=b.dataset.v,k=b.dataset.key;
+ if(a.startsWith('ax-')){ax.handle(a.slice(3));return}
  switch(a){
  case 'tab':go(v);break;
  case 'preset':openReference(v);break;
@@ -361,7 +366,7 @@ async function main(){
  const r=await fetch('./catalog.json?rev=2',{credentials:'omit',cache:'no-cache'});if(!r.ok)throw Error('no data');db=await r.json();
  try{saved=JSON.parse(localStorage.getItem(saveKey)||'[]').map(s=>({name:String(s.name),config:sanitize(s.config),referenceRun:s.referenceRun}))}catch{}
  resetFilter('yaml',db.yaml.find(x=>x.model.startsWith('MiniMax-'))?.model||'');
- draw();refresh();setInterval(()=>{if(!document.hidden&&Date.now()-lastCheck>1799000)refresh()},60000);
+ if(openTarget)choose(targetConfig(),null);else draw();ax.init();refresh();setInterval(()=>{if(!document.hidden&&Date.now()-lastCheck>1799000)refresh()},60000);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-lastCheck>1800000)refresh()})
 }
 main().catch(err=>{console.error(err);$('main').innerHTML='<section class="panel empty"><h2>자료를 열 수 없습니다.</h2><p>네트워크 연결 후 페이지를 새로고침하세요.</p></section>'})
