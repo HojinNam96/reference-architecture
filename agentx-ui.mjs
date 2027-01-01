@@ -1,4 +1,4 @@
-import {PROFILE as P,matchProfile} from './agentx-profile.mjs?rev=4';
+import {PROFILE as P,matchProfile} from './agentx-profile.mjs?rev=5';
 
 const repo='https://github.com/HojinNam96/agentx-lab';
 const hash=new URLSearchParams(location.hash.slice(1));
@@ -67,7 +67,7 @@ function plot(series,key,index){
     '<output for="ax-sample" class="ax-line" id="ax-reading">'+reading(series,key,i)+'</output></div>';
 }
 
-export function labUI({getConfig,open,esc,lab,nice,link,btn,badge,modal,getVariant=()=>'telemetry',setVariant,canSubmit=()=>false}){
+export function labUI({takeResult,getConfig,open,esc,lab,nice,link,btn,badge,modal,getVariant=()=>'telemetry',setVariant,canSubmit=()=>false}){
   let duration='900',state='연결 전',pending=false,error='',active=null,result=null,history=[],timer,access='',ambiguous=false,retries=0,missing=0;
   let allowed=Object.keys(variants),legacy=false,signal='power_w',sample=null,offline=null;
   const enabled=()=>connected&&access==='online'&&canSubmit()&&allowed.includes(getVariant())&&!pending&&!ambiguous&&(!active||active.status==='completed')&&!history.some(a=>a.status!=='completed');
@@ -88,11 +88,17 @@ export function labUI({getConfig,open,esc,lab,nice,link,btn,badge,modal,getVaria
       return '<tr><th scope="row">'+k+'</th><td>'+format(t?.power_w,1)+'</td><td>'+format(t?.hbm_peak_gib,1)+'</td><td>'+format(t?.cpu_cores,2)+'</td></tr>';
     }).join('');
     const stats=r.telemetry?.A||r.telemetry?.B?'<table class="ax-table" aria-label="노드별 측정값"><thead><tr><th>노드</th><th>평균 GPU<br>전력 (W)</th><th>최대 HBM<br>사용량 (GiB)</th><th>평균 CPU<br>코어 수</th></tr></thead><tbody>'+table+'</tbody></table>':'<p class="mini">노드별 측정값이 없습니다.</p>';
-    const ml=r.mlflow,logged=ml?.status==='recorded'&&/^[a-f\d]{32}$/i.test(ml.run_id);
-    const msg=logged?'MLflow 기록 완료 · <code>'+esc(ml.run_id)+'</code>':ml?.status==='recorded'?'MLflow 기록 완료':ml?.status==='failed'?'MLflow 기록 실패 · 집계 파일은 저장할 수 있습니다.':ml?.status==='not_configured'?'MLflow 미연결 · 실행 서버에서 설정할 수 있습니다.':'';
     const note=r.series?'<p class="mini">측정 시작 후 경과 시간(분:초)별 평균입니다. 요청 지연은 요청 시작 시각으로 묶습니다. 5초를 넘는 수집 공백이 있는 노드 지표는 제외합니다.</p>':'';
     const tail=Number.isFinite(r.metrics.ttft_ms_p99)?'<p class="mini">TTFT p99 '+format(r.metrics.ttft_ms_p99,1)+' ms · 응답 지연 p99 '+format(r.metrics.e2el_ms_p99,1)+' ms</p>':'';
-    return head+stats+tail+plot(r.series,signal,sample)+note+(msg?'<p class="mini">'+msg+'</p>':'');
+    return head+stats+tail+plot(r.series,signal,sample)+note;
+  }
+  function trackingStatus(r){
+    const id=r.mlflow?.run_id,logged=r.mlflow?.status==='recorded'&&typeof id==='string'&&/^[a-f0-9]{32}$/i.test(id);
+    const msg=logged?'기록 완료':r.variant==='vanilla'?'Vanilla · 미기록':r.mlflow?.status==='failed'?'기록 실패 · 집계 파일 보존':r.mlflow?.status==='not_configured'?'러너 저장 미설정':r.mlflow?.status==='disabled'?'기록 안 함':'기록 정보 없음';
+    return '<div class="mf-status"><div class="ax-line"><b>MLflow</b>'+badge(msg,logged?'ok':r.mlflow?.status==='failed'?'warn':'')+'</div>'+
+     (logged?'<div class="mf-run-ref"><code>'+esc(id)+'</code>'+btn('mf-copy','Run ID 복사',id.toLowerCase(),'textbtn')+'</div>':'')+
+     '<div class="actions">'+action('compare','실험 비교에 추가',false,'btn sm')+
+     (logged?btn('mf-connect','Run 조회',id.toLowerCase(),'textbtn'):'')+(offline?'':action('download','집계 JSON 저장',false,'textbtn'))+'</div></div>';
   }
   function summary(result){
     let x='';
@@ -104,13 +110,13 @@ export function labUI({getConfig,open,esc,lab,nice,link,btn,badge,modal,getVaria
       if(active.status==='completed'&&!result&&!pending)x+='<p class="mini">집계 파일이 없습니다. Actions 로그 또는 보관 기한을 확인하세요.</p>';
     }
     if(result?.status==='failed')x+='<p class="ax-error">'+esc(result.error||'검증 실패')+'</p>';
-    if(result?.status==='checked')x+='<p class="ax-success">실행 환경과 노드 2대 등록 확인 · GPU 할당 없음</p>';
+    if(result?.status==='checked')x+='<p class="ax-success">실행 환경과 노드 2대 등록 확인 · GPU 할당 없음 · MLflow 기록 점검 제외</p>';
     if(result?.status==='success'&&result.metrics&&(offline||active?.conclusion==='success')){
       const m=result.metrics;
       x+='<div class="ax-line"><b>Slurm #'+esc(result.job_id)+'</b><span>'+format(m.measured_s,1)+'초 · 성공 '+format(m.requests,0)+'건 · 오류 '+format(m.errors,0)+'건</span></div>'+
         '<div class="ax-metrics">'+[['시스템 출력',format(m.output_tps),'tok/s'],['TTFT p95',format(m.ttft_p95_s,3),'초'],['ITL p95',format(m.itl_p95_ms),'ms']].map(([t,v,u])=>'<div><small>'+t+'</small><b>'+v+'</b><small>'+u+'</small></div>').join('')+'</div>'+
         '<p class="mini">GPU당 '+format(m.output_tps_per_gpu)+' tok/s · TPOT p95 '+format(m.tpot_p95_ms)+' ms · 요청 지연 p95 '+format(m.e2el_p95_s,3)+'초</p>'+
-        telemetry(result)+(offline?'':action('download','집계 JSON 저장',false,'textbtn'));
+        trackingStatus(result)+telemetry(result);
     }
     return x?'<div class="ax-out" aria-live="polite">'+x+'</div>':'';
   }
@@ -121,7 +127,7 @@ export function labUI({getConfig,open,esc,lab,nice,link,btn,badge,modal,getVaria
     const note=legacy?'이전 실행기는 Telemetry만 지원합니다. 두 모드를 모두 쓰려면 PC 실행기를 업데이트하세요.':
       !allowed.includes(v)?'이 실행기에서 지원하는 모드를 선택하세요.':
       v==='vanilla'?'기본 이미지로 처리량과 지연을 측정합니다. 노드별 지표는 결과에서 제외합니다.':
-      '같은 이미지로 측정하고 GPU 전력, HBM, CPU 추이를 추가합니다. MLflow 연결 시 결과도 기록합니다.';
+      'GPU 전력, HBM, CPU, 지연 추이를 집계합니다. MLflow가 러너에 설정되면 실험 조건과 측정값을 자동 기록합니다.';
     return '<fieldset class="ax-modes"><legend>실행 모드</legend><div>'+radios+'</div></fieldset><p class="mini">'+note+'</p>';
   }
   function content(c){
@@ -137,7 +143,7 @@ export function labUI({getConfig,open,esc,lab,nice,link,btn,badge,modal,getVaria
       '<div class="ax-controls"><select id="ax-duration" aria-label="측정 시간" '+(pending?'disabled':'')+'><option value="900" '+(duration==='900'?'selected':'')+'>15분 · 단축</option><option value="3600" '+(duration==='3600'?'selected':'')+'>60분 · 원본 시간</option></select>'+
       action('check','환경 점검',!enabled())+'</div>'+action('run','배포 후 성능 측정',!enabled(),'btn primary ax-go')+
       '<p class="mini">'+(connected?'GitHub Actions에서 GPU 2장을 사용합니다. 준비 시간과 마지막 응답 대기는 별도입니다.':'PC에서 Start-AgentX.cmd를 열면 전용 탭에서 실행할 수 있습니다.')+'</p></div></div>'+
-      '<div class="ax-line ax-file">'+action('upload','저장한 결과 열기',pending,'textbtn')+'<span class="mini">집계 JSON · 브라우저에서만 읽기</span></div>'+summary(offline||result);
+      '<div class="ax-line ax-file">'+action('upload','저장한 결과 열기',pending,'textbtn')+btn('tab','MLflow 실험 보기 ›','mlflow','textbtn')+'</div>'+summary(offline||result);
   }
   async function api(route,body){
     let r;
@@ -207,6 +213,7 @@ export function labUI({getConfig,open,esc,lab,nice,link,btn,badge,modal,getVaria
       };
       el.click();
     }
+    if(a==='compare')takeResult(offline||result);
     if(a==='target')open();
     if(a==='info')info();
     if(a==='refresh')update();

@@ -1,8 +1,9 @@
 // Public catalogs are read-only. Only explicit, authorized AgentX requests use the loopback broker.
-import { PROFILE as AX, targetConfig, matchProfile } from './agentx-profile.mjs?rev=4';
-import { labUI, openTarget } from './agentx-ui.mjs?rev=4';
+import { PROFILE as AX, targetConfig, matchProfile } from './agentx-profile.mjs?rev=5';
+import { labUI, openTarget } from './agentx-ui.mjs?rev=5';
 import { assess } from './feasibility.mjs';
 import { fixedChoices, extraChoices, summaryRows } from './choices.mjs';
+import {trackingView,glyph} from './tracking.mjs?rev=5';
 const $=id=>document.getElementById(id), esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ix='https://github.com/SemiAnalysisAI/InferenceX',al='https://github.com/ArtificialAnalysis/aa-agentperf-local',aa='https://artificialanalysis.ai/hardware-inference-stack/configs',method='https://inferencex.semianalysis.com/infx/agentx/methodology';
 const label={yaml:'AgentX',text:'InferenceX Text',local:'AA-AgentPerf-Local',aa:'AA-AgentPerf',runs:'AgentX 공개 실측'};
@@ -32,7 +33,9 @@ let db, tab='recipes', c=empty(), origin=null, dirty=false, direct=new Set(),sav
 // Never pass the editable draft, a public YAML, or a loaded JSON into the dispatch panel.
 let detail=null, selectedVariant='telemetry', draftVariant='vanilla';
 const inLab=()=>tab==='recipes'&&detail?.type==='lab';
+const tracking=trackingView({esc,btn,modal,toast,header,go,getDB:()=>db,redraw:draw});
 const ax=labUI({
+ takeResult:tracking.takeResult,
  getConfig:()=>inLab()?detail.config:empty(),canSubmit:inLab,open:openLab,
  getVariant:()=>selectedVariant,
  setVariant:v=>{if(inLab()&&['vanilla','telemetry'].includes(v)){selectedVariant=v;draw()}},
@@ -79,7 +82,7 @@ function matched(r,k,x){
  return same(x,r,k==='runs'?runKeys(x):baseKeys)
 }
 function nav(){
- $('navbar').innerHTML='<div class="brand">'+icon('layers')+'Reference Architecture</div><nav class="nav">'+[['recipes','Predefined Recipes'],['edit','Custom 조합'],['runs','공개 실측'],['saved','내 조합 <span class="count">'+saved.length+'</span>']].map(([k,name])=>btn('tab',name,k,'tab'+(tab===k?' on':''),tab===k?'aria-current="page"':'')).join('')+'</nav><div class="actions"><span class="statusline" id="status" role="status">'+esc(status)+'</span>'+tb('source','데이터 출처')+'</div>'
+ $('navbar').innerHTML='<div class="brand">'+icon('layers')+'Reference Architecture</div><nav class="nav">'+[['recipes','Predefined Recipes'],['edit','Custom 조합'],['mlflow','MLflow 실험'],['runs','공개 실측'],['saved','내 조합 <span class="count">'+saved.length+'</span>']].map(([k,name])=>btn('tab',name,k,'tab'+(tab===k?' on':''),tab===k?'aria-current="page"':'')).join('')+'</nav><div class="actions"><span class="statusline" id="status" role="status">'+esc(status)+'</span>'+tb('source','데이터 출처')+'</div>'
 }
 function header(t,s,actions=''){return '<div class="header"><div class="grow"><h1>'+esc(t)+'</h1><p class="muted">'+esc(s)+'</p></div>'+actions+'</div>'}
 function facts(o){return '<div class="facts">'+o.filter(known).map(fact).join('')+'</div>'}
@@ -136,7 +139,7 @@ function preview(r){
  (v?'<div class="variantBox">'+select('세부 설정 · '+vs.length+'개','variant',vs.map((a,i)=>[i,desc({...a,mode:r.mode})+'  /  '+a.name]),variant,null)+'<div class="smallarea">'+(v.clients?.length?select('동시성 · 클라이언트 수','concurrency',v.clients.map(n=>[n,fmt(n)]),x.clients,null):'')+'</div></div>':'')+
  '<div class="smallarea">'+btn('inspect','구성 요약과 실행 옵션 '+icon('arrow'),'','btn primary wide bigBtn')+btn('apply','Custom으로 복사','','btn flat wide')+'</div><div class="sep"></div><ul class="hints">'+item('배포 환경',x.deploy)+item('워커 배치',worker)+item('라우터',x.router)+item('KV 오프로딩',x.host)+item('공유 저장소',x.store)+item('P/D 전송',x.transfer)+(isRun?item('동시성',fmt(x.clients)):'')+'</ul>'+
  (parallel?'<p class="fine">'+esc(parallel)+'</p>':'')+
- '<p class="fine">'+(isRun?'공개 측정값과 구성값을 함께 확인할 수 있습니다.':'원본에서 확인된 항목만 채웁니다. 누락된 항목과 노드 수는 직접 설정할 수 있습니다.')+'</p>'+refsFor(r,x)+(isRun?'<div class="smallarea">'+tb('compare','지표 전체 보기',r.id)+'</div>':'')+'</section>'
+ '<p class="fine">'+(isRun?'공개 측정값과 구성값을 함께 확인할 수 있습니다.':'원본에서 확인된 항목만 채웁니다. 누락된 항목과 노드 수는 직접 설정할 수 있습니다.')+'</p>'+refsFor(r,x)+(isRun?'<div class="smallarea">'+tb('compare','지표 전체 보기',r.id)+btn('mf-baseline','이 실측을 기준으로 비교',r.id,'btn sm')+'</div>':'')+'</section>'
 }
 // Reference runs stay pinned while the searchable recipe catalog follows upstream.
 const reference=(key)=>db.featured?.find(s=>String(s.runId)===String(key));
@@ -175,7 +178,7 @@ function explorer(){
  if(r&&variant>=variants(r).length){variant=0;concurrency=''}
  const selects=(isRun?'':select('벤치마크','group',[['yaml','AgentX'],['text','InferenceX Text'],['local','AA-AgentPerf-Local']],f.group,null))+select('모델','model',pickOpt('model'),f.model,'전체 모델')+select('장치','gpu',pickOpt('gpu'),f.gpu,'모든 장치')+select('서빙 엔진','engine',pickOpt('engine'),f.engine,'모든 엔진')+(isRun?select('서빙 방식','mode',pickOpt('mode'),f.mode):'');
  const count=isRun?arr.length+'건':arr.length+'개 파일'+(f.group==='yaml'?' · '+arr.reduce((n,r)=>n+variants(r).length,0)+'개 세부 설정':'');
- const sub=isRun?'공개 측정 표본 '+db.runs.length+'건에서 실행을 선택해 구성을 불러옵니다. 실측 자료 기준일은 '+db.asOf.slice(0,10)+'입니다.':'원본 설정은 고정됩니다. 공개 실측과 서버에 등록된 실행 조합을 구분해 표시합니다.';
+ const sub=isRun?'공개 측정 표본 '+db.runs.length+'건에서 실행을 선택해 구성을 불러옵니다. 실측 자료 기준일은 '+db.asOf.slice(0,10)+'입니다.':'공개 레시피 '+fmt(sourceRows().length)+'개 · 실측 표본 '+db.runs.length+'건 · 자동 실행 프로필 1개';
  $('main').innerHTML=header(isRun?'AgentX 공개 실측':'Predefined Recipes',sub,actions(tb('rules','검증 범위')+btn('architecture','실행과 저장 구조')))+
  (isRun?'':launchBand()+recommended())+'<section class="panel opening"><div class="between toolbar"><h2>'+(isRun?'실측 검색':'레시피 검색')+'</h2>'+tb('clear','필터 초기화')+'</div><div class="filters">'+selects+'</div><div class="between"><b class="gray">'+esc(count)+'</b><div class="mini">'+(isRun?'실행 ID 기준':f.group==='yaml'?link(method,'AgentX 측정 방법'):f.group==='text'?link(ix,'InferenceX'):link(al,'공개 레시피'))+'</div></div></section>'+
  '<div class="layout"><div class="col"><section class="panel"><div class="between plain"><h2>'+(isRun?'공개 실행':'레시피 목록')+'</h2><span class="mini">행 또는 선택 버튼 클릭</span></div>'+files(f.group,arr,pick)+'</section>'+
@@ -272,7 +275,7 @@ function report(){
  let m=getMatch(c);return '<h1>Reference Architecture</h1>'+facts([c.model,c.gpu,c.engine,used(c)?used(c)+'장':''])+'<p>AgentX '+m.yaml.length+'건 · InferenceX Text '+m.text.length+'건 · AA-AgentPerf-Local '+m.local.length+'건</p><p>실측 표본 중 조건 일치 '+m.runs.length+'건</p>'+table(['항목','선택','항목','선택'],allKeys(c).reduce((a,k,i)=>{if(!(i%2))a.push([]);a.at(-1).push(lab[k],esc(nice(c[k])));return a},[]).map(a=>row(a)))+'<p>미지정 항목의 실제 사용 여부는 원본에서 확인하세요. 구성표는 배포 파일이 아닙니다.</p>'
 }
 function draw(){
- nav();if(tab==='edit')editor();else if(tab==='saved')savedTab();else explorer();
+ nav();if(tab==='mlflow')tracking.render();else if(tab==='edit')editor();else if(tab==='saved')savedTab();else explorer();
  $('main').insertAdjacentHTML('beforeend','<footer class="bottom"><div class="appfoot"><span>비공식 공개 자료 비교 도구</span>'+link(ix,'SemiAnalysis InferenceX')+link(al,'Artificial Analysis')+tb('rules','판정 기준')+tb('source','갱신 상태')+'</div></footer>')
 }
 function go(t){
@@ -327,7 +330,7 @@ function navigate(){
  if(route==='agentx')return openLab();
  if(route.startsWith('recipe-')&&reference(route.slice(7)))return openPinned(route.slice(7));
  if(route==='custom')return go('edit');
- if(route==='saved'||route==='runs')return go(route);
+ if(route==='saved'||route==='runs'||route==='mlflow')return go(route);
  go('recipes')
 }
 window.addEventListener('hashchange',()=>{if(db)navigate()});
@@ -370,14 +373,16 @@ function applyAlternative(k,raw){
  toast((copied?'Custom에 복사했습니다. ':'')+lab[k]+' → '+nice(value))
 }
 function launchBand(){
- return '<section class="panel launch-band"><div><div class="band-title">'+badge('실행 등록','ok')+
-  '<b>GH200 × 2</b><span>Qwen3.8-Flash-Next FP8</span></div>'+
-  '<p>H200 #449931 이식판 · SGLang · TP 2 · AgentX · Vanilla / Telemetry</p></div>'+
-  btn('ax-target','실행 설정 열기 '+icon('arrow'),'','btn primary')+'</section>'
+ return '<section class="panel launch-band" aria-label="등록된 실행과 실험 관리">'+
+ '<div class="band-profile"><div class="band-title">'+badge('실행 등록','ok')+'<b>GH200 × 2</b><span>Qwen3.8-Flash-Next FP8</span></div>'+
+ '<p>AgentX · SGLang · TP 2 / EP 2 · H200 #449931 이식판</p></div>'+
+ '<div class="band-steps"><div>'+glyph('trend')+'<span><b>Vanilla / Telemetry</b><small>성능 측정 · 자원 시계열</small></span></div>'+
+ '<div>'+glyph('db')+'<span><b>MLflow Tracking</b><small>러너에 설정 시 자동 기록</small></span></div></div>'+
+ '<div class="actions">'+btn('ax-target','실행 설정 열기 '+icon('arrow'),'','btn primary')+btn('tab','결과 비교','mlflow','btn')+'</div></section>'
 }
 function modePicker(v,isCustom=false){
  const input=(key,title,desc)=>'<label><input type="radio" name="planning-mode" value="'+key+'" '+(v===key?'checked':'')+'><span><b>'+title+'</b><small>'+desc+'</small></span></label>';
- return '<div class="mode-pick" role="radiogroup" aria-label="계측 방식">'+input('vanilla','Vanilla','기본 부하 결과와 지연 지표')+input('telemetry','Telemetry','기본 결과와 노드별 전력, HBM, CPU 추이')+'</div>'+
+ return '<div class="mode-pick" role="radiogroup" aria-label="계측 방식">'+input('vanilla','Vanilla','기본 부하 결과와 지연 지표')+input('telemetry','Telemetry','노드 지표와 지연 추이, 설정 시 MLflow 기록')+'</div>'+
  (isCustom?'':'<p class="fine">이 레시피는 자동 배포 미등록 상태입니다. 선택한 방식은 Custom으로 복사할 때 유지됩니다.</p>')
 }
 function fixedFacts(x){
@@ -402,7 +407,7 @@ function recipeDetail(){
   '<h2>H200 공개 기준</h2><p>'+link(AX.source,'실행 #449931')+' · '+link(AX.yaml,'고정 YAML')+'</p><p>한 노드에서 GPU 두 장을 사용한 60분 결과입니다. GH200 이식판과 장치 및 연결 방식이 다릅니다.</p>'+
   '<p><b>'+fmt(AX.reference.outputTokS)+' tok/s</b> · TTFT p95 '+AX.reference.ttftP95S.toFixed(3)+'초</p>':
   '<h2>공개 출처</h2>'+refsFor(r,x)+(s?'<p>'+link(s.url,'고정 YAML')+' · '+esc(s.variant)+'</p>':'<p>'+esc(from.desc)+'</p>')+
-  (r.id?metrics(r,4)+tb('showReference','전체 지표 보기',r.id):'')+
+  (r.id?metrics(r,4)+tb('showReference','전체 지표 보기',r.id)+btn('mf-baseline','이 실측을 기준으로 비교',r.id,'btn sm mf-start'):'')+
   (s?'<p class="fine">병렬도는 YAML 기준입니다.'+(r.engine==='vLLM'?' 공개 실행 프로세스는 TP 1과 Prefill DP 2, Decode DP 8을 사용했습니다.':'')+'</p>':'');
  $('main').innerHTML=intro+'<div class="preset-grid"><div class="col">'+controls+fixedFacts(x)+
   '<section class="panel result provenance">'+source+'</section>'+images(x,r)+'</div><aside class="col">'+summaryFor(x,false)+'</aside></div>';
@@ -411,7 +416,7 @@ function architecture(){
  modal('실행과 저장 구조','<h3>현재 등록된 실행 경로</h3><p>전용 탭 → PC의 GitHub CLI → 비공개 GitHub Actions → 서버 러너 → Slurm → Pyxis + Enroot → SGLang. AgentX가 요청을 전송하고 완료 후 결과를 반환합니다.</p>'+
  '<h3>Vanilla와 Telemetry</h3><p>서빙 이미지와 부하는 같습니다. Vanilla는 벤치마크 결과를 표시합니다. Telemetry는 기존 수집 기록에서 측정 구간의 전력, HBM, CPU 추이를 추가로 계산합니다. 서버의 상시 모니터링은 두 모드에서 유지됩니다.</p>'+
  '<h3>실험 결과</h3><p>비공개 Actions는 집계 파일을 14일간 보관합니다. Telemetry에서 러너에 MLflow가 설정된 경우에만 실험 조건과 측정값을 전송합니다. 저장 여부와 Run ID는 결과에서 확인합니다.</p>'+
- '<h3>목표 구성</h3><p>MLflow UI에서 실험을 비교하고 PostgreSQL에는 주요 수치와 설정, NAS 또는 S3에는 상세 파일을 보관하는 설계입니다. 요청 구간별 OpenTelemetry 추적과 원본 파일 연동은 별도 구축이 필요합니다.</p>'+
+ '<h3>MLflow 실험 비교</h3><p>실행 결과의 ‘실험 비교에 추가’를 누르거나 MLflow 실험 탭에서 JSON을 엽니다. 로컬 서버 조회는 사용자가 직접 요청할 때만 실행합니다. 비교 목록과 읽어온 내용은 현재 탭 메모리에만 남습니다.</p>'+
  '<p>공개 레시피나 Custom에서 편집한 값은 실행 명령으로 제출하지 않습니다.</p>')
 }
 
@@ -419,6 +424,7 @@ function architecture(){
 document.addEventListener('click',async ev=>{
  const b=ev.target.closest('button[data-act]')||ev.target.closest('tr')?.querySelector('button[data-act=pick]');if(!b||ev.target.closest('a'))return;
  const a=b.dataset.act,v=b.dataset.v,k=b.dataset.key;
+ if(a.startsWith('mf-')){tracking.handle(a.slice(3),v,b);return}
  if(a.startsWith('ax-')){ax.handle(a.slice(3));return}
  switch(a){
  case 'tab':go(v);break;
@@ -504,7 +510,7 @@ async function refresh(manual=false){
 }
 async function main(){
  const r=await fetch('./catalog.json?rev=2',{credentials:'omit',cache:'no-cache'});if(!r.ok)throw Error('no data');db=await r.json();
- try{saved=JSON.parse(localStorage.getItem(saveKey)||'[]').map(s=>({name:String(s.name),config:sanitize(s.config),referenceRun:s.referenceRun}))}catch{}
+ try{saved=JSON.parse(localStorage.getItem(saveKey)||'[]').map(s=>({name:String(s.name),config:sanitize(s.config),referenceRun:s.referenceRun,measurement:s.measurement==='telemetry'?'telemetry':'vanilla'}))}catch{}
  resetFilter('yaml',db.yaml.find(x=>x.model.startsWith('MiniMax-'))?.model||'');
  if(openTarget)openLab();else navigate();ax.init();refresh();setInterval(()=>{if(!document.hidden&&Date.now()-lastCheck>1799000)refresh()},60000);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-lastCheck>1800000)refresh()})

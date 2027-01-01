@@ -1,10 +1,22 @@
 # Reference Architecture 조합기
 
-저장소의 About 영역에 있는 GitHub Pages 링크에서 바로 사용할 수 있습니다.
+[레시피 검색 열기](https://hojinnam96.github.io/reference-architecture/)
 
-공개된 추론 벤치마크에서 모델과 장치, 엔진을 선택해 구성표를 만들고 계층별 설정을 바꿀 수 있는 정적 웹 앱입니다.
+모델, GPU, 엔진을 기준으로 여러 추론 벤치마크의 공개 설정을 한곳에서 찾습니다. 공개 설정에서 시작해 바꿀 항목을 고르거나, 직접 구성한 스택에 일치하는 레시피가 있는지 확인할 수 있습니다.
 
-## 사용하는 방법
+## 무엇을 할 수 있나요?
+
+| 목적 | 사용할 화면 | 확인할 내용 |
+|---|---|---|
+| 원본 설정 확인 | [Predefined Recipes](https://hojinnam96.github.io/reference-architecture/) | AgentX, InferenceX Text, AA-AgentPerf-Local에서 레시피를 찾아 원본과 이미지 정보를 봅니다. |
+| 대안 검토 | [Custom 조합](https://hojinnam96.github.io/reference-architecture/#custom) | 계층별 선택지를 바꾸고 수량, 알려진 충돌, 공개 자료와의 일치 여부를 확인합니다. |
+| 등록된 실험 수행 | [AgentX 실행](https://hojinnam96.github.io/reference-architecture/#agentx) | 실행 권한이 있는 환경에서 사전 등록한 프로필만 제출합니다. |
+| 결과 재확인 | 저장한 결과 열기 | 실행 후 저장한 집계 JSON을 로컬 브라우저에서 확인합니다. |
+| 실험 비교 | [MLflow 실험](https://hojinnam96.github.io/reference-architecture/#mlflow) | 공개 실측 두 건 또는 본인의 실험 두 건을 골라 조건, 처리량, 지연, 자원 요약을 비교합니다. |
+
+**레시피가 있다**는 공개 설정 파일이 있다는 뜻입니다. **공개 실측 일치**는 비교한 항목이 공개 측정 조건과 일치한다는 뜻입니다. **자동 실행 가능**은 대상 장비의 실행기에 별도로 등록한 구성에만 표시합니다. 미확인 조합은 지원 여부를 판정할 정보가 부족한 경우입니다.
+
+## 레시피를 고르고 내 조합으로 바꾸기
 
 **Predefined Recipes** 상단의 추천 조합은 공개 실행을 재현하거나 비교할 때 시작점으로 쓸 수 있습니다. 공개된 실행 조건을 기준으로 골랐으며 성능 순위와 무관합니다. 워커 그림에서 막대 하나는 워커 한 개를 뜻합니다. 왼쪽은 Prefill, 오른쪽은 Decode입니다.
 
@@ -16,15 +28,15 @@
 4. [Custom 조합](https://hojinnam96.github.io/reference-architecture/#custom)에서 자원 수량과 알려진 설정 충돌, 공개 자료 일치 여부, 배포 가능 여부를 확인합니다. 자료가 부족한 조합은 미확인으로 표시합니다. 편집한 JSON이나 YAML은 서버에 제출되지 않습니다.
 5. 내 조합은 브라우저의 로컬 저장소에 저장됩니다. 다른 브라우저에서는 직접 내보낸 JSON을 불러올 수 있습니다.
 
-## 자료와 계산 범위
+## 벤치마크별 출처와 판정 범위
 
-- [SemiAnalysis InferenceX](https://github.com/SemiAnalysisAI/InferenceX)의 공개 AgentX 및 DeepSeek-R1 고정 길이 YAML과 실행 설정에서 레시피를 구성합니다. 기본 조건은 모델, 장치 종류, 정밀도, 엔진, 서빙 방식입니다. [AgentX 방법론](https://inferencex.semianalysis.com/infx/agentx/methodology)
+- [SemiAnalysis InferenceX](https://github.com/SemiAnalysisAI/InferenceX)의 공개 AgentX 및 DeepSeek-R1 고정 길이 YAML과 실행 설정에서 레시피를 구성합니다. 모델, 장치 종류, 정밀도, 엔진, 서빙 방식을 비교합니다. AgentX는 한 YAML 파일에 여러 워커 설정과 동시성이 포함될 수 있습니다. [AgentX 방법론](https://inferencex.semianalysis.com/infx/agentx/methodology)
 - [AA-AgentPerf-Local](https://github.com/ArtificialAnalysis/aa-agentperf-local)은 모델과 엔진 기준으로 비교합니다. [AA-AgentPerf 데이터센터](https://artificialanalysis.ai/hardware-inference-stack/configs)는 공식 페이지에서 확인합니다.
 - 공개 실측은 [InferenceX API](https://inferencex.semianalysis.com/api)의 여러 모델·장치에서 선별한 고정 표본입니다. 상위 성능 순위나 모든 실행의 목록이 아닙니다. 날짜와 원본은 각 행에서 확인할 수 있습니다. 비교에서 제외되는 세부 조건은 앱의 판정 기준에 설명되어 있습니다.
 - 장치 수는 워커 수와 워커당 장치 수로 계산합니다. 최소 노드 수는 필요한 총 장치 수를 노드당 장치 수로 나눈 뒤 올림한 값입니다. 가용 메모리와 토폴로지에 따라 실제 필요 수량은 달라질 수 있습니다.
 - 이미지와 설정은 공개 원본에 대한 참조입니다. 레지스트리 배포 상태, 라이선스와 접근 조건은 제공처에서 확인하세요. 일반 방문자는 조합 탐색과 편집을 사용할 수 있습니다. 승인된 PC 실행기가 연결된 탭에서만 아래 이식 조합을 실행할 수 있습니다.
 
-## AgentX 실행
+## 등록된 AgentX 프로필 실행
 
 [GH200 조합 열기](https://hojinnam96.github.io/reference-architecture/#agentx)에서 공개 H200 [#449931](https://inferencex.semianalysis.com/api/v1/reproduce?id=449931)을 이식한 구성을 볼 수 있습니다. 원본 SGLang 이미지의 Arm64 버전, 두 노드 연결, SDPA 인자와 AgentX 1.0.14를 사용합니다. 15분은 단축 실험입니다. 60분을 선택해도 공개 H200 성능과 직접 비교할 수 없습니다.
 
@@ -39,7 +51,18 @@ Vanilla는 처리량과 요청 지연을 표시합니다. Telemetry는 동일한
 
 집계 파일을 내려받아 **저장한 결과 열기**에서 다시 살펴볼 수 있습니다. 파일은 브라우저 메모리에서만 엽니다. 과거 집계 파일에 없는 시계열은 추정하지 않습니다. 직접 만든 구성 JSON은 별도 메뉴인 **내 조합**에서 엽니다.
 
-## 갱신과 저장
+## MLflow 실험과 비교 방법
+
+[MLflow 실험 열기](https://hojinnam96.github.io/reference-architecture/#mlflow)
+
+- **공개 실측**은 공개 표본에서 A와 B를 선택해 비교합니다. 측정 조건과 날짜를 함께 확인하세요. 여러 조건이 다른 실행의 차이를 엔진 단독 효과로 해석하기 어렵습니다.
+- **내 실험**은 실행 완료 후 **실험 비교에 추가**를 누르거나, **JSON 열기**에서 AgentX 집계 또는 MLflow REST의 `runs/get`, `runs/search` 응답 파일을 선택합니다. 최대 50개 파일, 합계 4 MB까지 읽습니다. 파일 내용은 외부로 보내지 않습니다.
+- **MLflow에서 불러오기**는 직접 조회를 요청할 때만 동작합니다. 본인 PC의 루프백 포트 5000 또는 5505로 접근할 수 있는 서버에서 Experiment ID로 최근 완료된 실험을 최대 50건 읽거나, 32자리 Run ID로 한 건을 조회합니다. 서버의 출처 허용 설정과 브라우저의 로컬 네트워크 권한이 필요할 수 있습니다. 인증이 필요한 환경에서는 승인된 JSON 파일을 사용하세요.
+- **기록과 조회는 독립적입니다.** 실행기가 MLflow에 연결되어 있고 Telemetry를 선택한 경우에만 성공한 실측값을 기록합니다. 기록 완료 시 Run ID를 확인합니다. 환경 점검과 Vanilla는 기록하지 않습니다. 이 페이지에서 MLflow 서버 설정을 바꾸거나 기록을 생성·삭제하지 않습니다.
+- 표시 대상은 `output_tps`, `ttft_p95_s` 등 지원하는 추론 지표가 있는 완료된 실험입니다. MLflow의 마지막 시계열 값을 전체 평균으로 대체하지 않습니다. 노드별 요약값이 없는 셀은 비웁니다.
+- **기준 바꾸기**를 누르면 기준 A와 비교 B가 바뀝니다. 기준값이 0이거나 누락되면 변화율을 계산하지 않습니다. 비교 목록은 현재 탭 메모리에만 남고 새로고침하면 초기화됩니다. **비우기**는 현재 탭의 비교 목록만 지웁니다.
+
+## 갱신 주기와 저장 위치
 
 페이지를 열 때와 활성 탭에서 30분 간격으로 GitHub 공개 저장소를 확인합니다. 데이터 출처 메뉴에서 수동으로 확인할 수도 있습니다. 외부 연결 제한이나 호출 한도 등으로 갱신할 수 없는 경우 마지막 유효 자료를 유지합니다. 정기 확인은 공개 레시피와 그 안의 설정·이미지 참조에 적용됩니다. 실측 표본은 기본 자료에 고정됩니다.
 
